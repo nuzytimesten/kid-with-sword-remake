@@ -150,7 +150,7 @@ struct LauncherView: View {
     @State private var statusLine = ""
     private static let limitTile = ("DM_FPS_TARGET", "Frame Limit", "speedometer")
     private static let modeTile = ("DM_FULLSCREEN", "Display Mode", "macwindow")
-    private static let tiles = [("DM_FRAMEGEN", "Frame Generation", "waveform.path"), ("DM_WIDE_VIEW", "Wide View", "arrow.left.and.right"), ("DM_MIC", "Ocarina Mic", "mic"), ("DM_METAL_HUD", "Performance HUD", "gauge.with.dots.needle.33percent")]
+    private static let tiles = [("DM_FRAMEGEN", "Frame Generation", "waveform.path"), ("DM_WIDE_VIEW", "Fill Screen", "arrow.up.left.and.arrow.down.right"), ("DM_MIC", "Ocarina Mic", "mic"), ("DM_METAL_HUD", "Performance HUD", "gauge.with.dots.needle.33percent")]
 
     var body: some View {
         ZStack {

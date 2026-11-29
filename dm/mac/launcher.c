@@ -12,6 +12,7 @@
 // (DM_ENV_LAUNCH_KEYS, DM_ENV_FILE_KEYS). DM_LAUNCHER=0 or --no-launcher (open <app> --args --no-launcher) starts the game without the window, applying the same resolved saved choices and
 // defaults without writing preferences; so does "Show this window at launch" turned off.
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreGraphics/CoreGraphics.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -199,6 +200,15 @@ int main(int argc, char **argv) {
     snprintf(p, sizeof p, "%s/pso", res); if (!stat(p, &st)) setenv("DM_PSO_BUNDLE", p, 0);   // the bases of every shader pair: the first start builds none
     if (*lang) setenv("DM_LANG", lang, 0);
     setenv("DM_WINDOW", "1", 0); setenv("DM_AUDIO", "1", 0);
+    // Fill Screen (DM_WIDE_VIEW=1, kid-with-sword-remake): the game takes the main display's shape, as the iOS app takes its window's (front_ios.m), unless DM_WIDE_ASPECT is set
+    // already (the launch environment or env.txt). The host accepts 1.3 to 1.75 (taller than 16:9) and 1.8 to 2.6 (wider); a display wider than 2.6 (32:9) gets 2.6, and one
+    // about 16:9 stays 16:9 (loader.c dm_fps_state_apply)
+    {   const char *wv = getenv("DM_WIDE_VIEW");
+        if (wv && !strcmp(wv, "1") && !getenv("DM_WIDE_ASPECT")) {
+            CGRect b = CGDisplayBounds(CGMainDisplayID()); double r = b.size.height > 0 ? b.size.width / b.size.height : 0;
+            if (r > 2.6) r = 2.6;
+            if (r >= 1.3) { char v[16]; snprintf(v, sizeof v, "%.3f", r); setenv("DM_WIDE_ASPECT", v, 1); fprintf(stderr, "launcher: fill screen: main display %.0fx%.0f points, DM_WIDE_ASPECT=%s\n", b.size.width, b.size.height, v); }
+        } }
     programs_table(contents, res, sup);
     if (chdir(sup)) { fprintf(stderr, "[RED] launcher: cannot enter %s\n", sup); return 1; }
     struct sigaction sa = {.sa_handler = forward};   // no SA_RESTART: waitpid below sees EINTR and waits again
