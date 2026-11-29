@@ -353,11 +353,17 @@ void dm_fps_state_apply(void) {
     // screen's width / height from 1.8 to 2.6 (set by the iOS front end), makes the game's output and render widths follow the screen, multiples of 16: +0x100 u32 the 1440-high width,
     // +0x104 the 1080-high width, +0x108 the former as a float, +0x10c the ratio in 16.16, +0x110 the aspect as a float for the cameras, +0x114 the 1080-high width as a float for the 2D canvas. 0 = 16:9. The present takes the picture's shape from mtl_present_screen, else it lays it out 16:9
     { const char *wv = getenv("DM_WIDE_VIEW"), *wa = getenv("DM_WIDE_ASPECT"); char *wend = NULL; float wr = wa ? strtof(wa, &wend) : 0;
-      if (wv && !strcmp(wv, "1") && wa && wend != wa && !*wend && wr >= 1.8f && wr <= 2.6f) {
+      // kid-with-sword-remake: a screen taller than 16:9 too (1.3 to 1.75, the iPhone Duo's inner 1.43:1): the output takes its shape, the cameras its aspect (16:9's height,
+      // the sides trimmed: the game keeps a camera's vertical angle), and the host fits the 2D layout to the width (nvn_mtl.m wide2d_fix). The layout then stays 16:9 (+0x114 0:
+      // the canvas and the world-to-layout x at the game's 1920) and +0x148 is the world-to-layout y scale, 1080 times (16:9) / the aspect, for that band; 0 for a wider screen
+      if (wv && !strcmp(wv, "1") && wa && wend != wa && !*wend && wr >= 1.3f && wr <= 2.6f && (wr < 1.75f || wr >= 1.8f)) {
           uint32_t w1 = (uint32_t)(1440.0f * wr / 16.0f + 0.5f) * 16, w2 = (uint32_t)(1080.0f * wr / 16.0f + 0.5f) * 16, q = (uint32_t)(wr * 65536.0f + 0.5f); float wf = (float)w1;
           memcpy(dm_fps_state + 0x100, &w1, 4); memcpy(dm_fps_state + 0x104, &w2, 4); memcpy(dm_fps_state + 0x108, &wf, 4); memcpy(dm_fps_state + 0x10c, &q, 4);
           float asp = (float)w1 / 1440.0f; memcpy(dm_fps_state + 0x110, &asp, 4);   // +0x110: the cameras' aspect, the output's own (patches.py wide_view: 0 keeps 16:9)
           float cw = (float)w2; memcpy(dm_fps_state + 0x114, &cw, 4);   // +0x114: the 2D canvas's width at 1080 tall (patches.py wide_view: 0 keeps 1920)
+          float ys = 0; if (asp < 1.75f) { ys = 1080.0f * (16.0f / 9.0f) / asp; cw = 0; memcpy(dm_fps_state + 0x114, &cw, 4); }   // a taller screen: the layout stays 16:9 (patches.py)
+          memcpy(dm_fps_state + 0x148, &ys, 4);   // +0x148: the world-to-layout y scale on a taller screen (patches.py; 0: 1080)
+          if (ys > 0) LOG("%s: wide view on a taller screen: 16:9's height with the sides trimmed to the screen, the HUD fitted to the width (markers' y scale %.0f)", g_fps_mod, ys);
           extern void mtl_present_screen(uint32_t w, uint32_t h); mtl_present_screen(w1, 1440);
           LOG("%s: wide view: %.3f:1, output %ux1440, handheld %ux1080 (DM_WIDE_VIEW)", g_fps_mod, wr, w1, w2); } }
     // The game's own dynamic resolution, for builds whose stubs read it (the DYNAMIC_RESOLUTION capability of a frame step stub: Ocarina of Time's level function): 1 lets it

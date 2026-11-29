@@ -240,6 +240,20 @@ def wide_view(ctx):
         emit(0x2A1003E8)                                        # mov w8,w16
         emit(B(here(), site + 4))
         ctx.put(site, [B(site, start)], 'wide view: the world-to-layout x scale from the state page (0: 1920)')
+    # kid-with-sword-remake: a screen taller than 16:9 (the iPhone Duo's inner one). There the host draws the 2D layout fitted to the width, in the middle of the height
+    # (nvn_mtl.m wide2d_fix), and the 3D keeps 16:9's height (the cameras take the output's aspect, so its sides are trimmed), so a point's place on screen maps to the
+    # layout's x times the game's 1920 (state +0x114 is 0 there) and its y times 1080 times (16:9) / the screen's aspect (state +0x148, loader.c), so a bubble or a
+    # marker stays over its character. The y scale is the mov w8,#1080.0 just after each x site; 0 at +0x148 (any other shape) keeps 1080. x16 is free at all three and
+    # nothing here sets flags (the second site's cmp is read by a csel after it)
+    for site in (0x20c2b8, 0x20c9a8, 0x215fb8):
+        ctx.site(site, (0x52A890E8).to_bytes(4, 'little').hex())   # mov w8,#0x44870000 (1080.0)
+        start = here(); emit(0x52A890E8)
+        emit(ADRP(16, here(), ctx.state))
+        emit(0xB9414A10)                                        # ldr w16,[x16,#0x148]
+        emit(0x34000050)                                        # cbz w16,+8 (0: 1080 kept)
+        emit(0x2A1003E8)                                        # mov w8,w16
+        emit(B(here(), site + 4))
+        ctx.put(site, [B(site, start)], 'taller screen: the world-to-layout y scale from the state page (0: 1080)')
     # The aspect the 3D draws with: the renderer copies its view's camera (near, far, field of view and aspect at +0x1c8..+0x1d4 of it, 0xa2 bytes, main+0x4c6388) into its own
     # at +0x3118, and main+0x335650 builds from that copy the camera constants every 3D pass reads (near, far, aspect, the projection and the frustum; copied into the uniform
     # buffer at main+0x660aac). Mac runs with the host's write watch (DM_CTL watch, nvn_mtl.m DM_WATCH_SCENE) on each: the uniform block from main+0x660aac, the renderer's copy

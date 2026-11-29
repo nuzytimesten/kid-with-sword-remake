@@ -13431,7 +13431,8 @@ static uint64_t ub_padded(NvShader *sh, int st, int reg, const p_bind_buf *u, ui
 static int wide2d_on(void) {
     static int v = -1; if (v >= 0) return v;
     const char *wv = getenv("DM_WIDE_VIEW"), *wa = getenv("DM_WIDE_ASPECT"), *off = getenv("DM_WIDE_HUD");
-    v = wv && !strcmp(wv, "1") && wa && atof(wa) > 1.8 && !(off && !strcmp(off, "0"));
+    double ar = wa ? atof(wa) : 0;   // kid-with-sword-remake: a taller screen too (1.3 to 1.75, loader.c), where the layout is fitted to the width instead (wide2d_fix)
+    v = wv && !strcmp(wv, "1") && wa && (ar >= 1.8 || (ar >= 1.3 && ar < 1.75)) && !(off && !strcmp(off, "0"));
     if (v) MLOG("wide view: the 2D layout's projection kept at its own shape on a wider viewport (DM_WIDE_HUD=0 stretches it as before)");
     return v;
 }
@@ -13442,16 +13443,34 @@ static uint64_t wide2d_fix(const uint8_t *src, uint64_t n, __strong id<MTLBuffer
     if (w[0] != 0x3A088889u || w[32] != 0x45700000u || w[33] != 0x45070000u) return 0;   // 1/1920; 3840.0, 2160.0
     if (!S.has_vp || !(S.vp[0][3] > 0)) return 0;
     double a = S.vp[0][2] / S.vp[0][3], f = (1920.0 / 1080.0) / a;
-    if (!(f < 0.99)) return 0;   // a 16:9 (or narrower) target: as the game draws it
+    if (!(f < 0.99) && !(f > 1.01)) return 0;   // a 16:9 target: as the game draws it
     size_t len = (size_t)(n < 256 ? 256 : n);
     size_t off = arena_alloc(len, use); uint8_t *d = g_cur_arena->cpu + off;
     memcpy(d, src, (size_t)n); if (len > n) memset(d + n, 0, len - (size_t)n);
-    float *m = (float *)(void *)d; m[0] = (float)(m[0] * f); m[16] = (float)(m[16] * f);   // x scale of the projection and of its flipped copy
-    static uint64_t cnt; if (!cnt++) MLOG("wide view: a 2D layout projection on a %.0fx%.0f viewport drawn at %.3f of its width (its own shape)", S.vp[0][2], S.vp[0][3], f);
+    float *m = (float *)(void *)d;
+    if (f < 1) { m[0] = (float)(m[0] * f); m[16] = (float)(m[16] * f); }   // x scale of the projection and of its flipped copy
+    else { m[5] = (float)(m[5] / f); m[21] = (float)(m[21] / f); }   // a taller screen (kid-with-sword-remake): the layout fitted to the width, in the middle of the height
+    static uint64_t cnt; if (!cnt++) MLOG("wide view: a 2D layout projection on a %.0fx%.0f viewport drawn at %.3f of its %s (its own shape)", S.vp[0][2], S.vp[0][3], f < 1 ? f : 1 / f, f < 1 ? "width" : "height");
     return g_cur_arena->gpu + off;
 }
 // A CBUF slot's GPU address, and in *use the buffer it points into: the bound uniform buffer; the shadow of inline updates deferred in this pass; an arena copy padded with zeros
 // when the binding is shorter than the shader reads it at fixed offsets (ub_padded); or the all-zero bank when nothing usable is bound. The full encode and the patch take it from here
+// Wide view's HUD scissors (local fix): a 2D layout draw (its vertex stage has the layout projection wide2d_fix narrows) clips with a scissor the game placed for the
+// stretched layout; the drawing is narrowed toward the viewport's centre by f, so the scissor is too, or the drawing slides out of it (the minimap's left side cut off on a 21:9 Mac).
+// 0 when the draw is not one of those
+static double wide2d_draw_f(const NvShader *vs) {
+    if (!vs || !wide2d_on() || !S.has_vp || !(S.vp[0][3] > 0)) return 0;
+    double f = (1920.0 / 1080.0) / (S.vp[0][2] / S.vp[0][3]);
+    if (!(f < 0.99) && !(f > 1.01)) return 0;   // over 1: a taller screen, the layout narrowed in height by 1 / f (wide2d_fix)
+    for (int i = 0; i < vs->rf.nb; i++) { const nvn_rbind *rb = &vs->rf.b[i];   // only the slots this vertex shader reads: others may still hold the HUD's block from earlier draws
+        if (rb->kind != NVN_RB_CBUF || rb->reg >= 16) continue;
+        const p_bind_buf *u = &S.ubo[0][rb->reg];
+        if (!u->addr || u->size < 144) continue;
+        void *mb; uint64_t mo, gpu; if (!mtl_gpu_addr(u->addr, 144, &mb, &mo, &gpu)) continue;
+        uint32_t w[34]; memcpy(w, (const uint8_t *)[(__bridge id<MTLBuffer>)mb contents] + mo, sizeof w);
+        if (w[0] == 0x3A088889u && w[32] == 0x45700000u && w[33] == 0x45070000u) return f; }
+    return 0;
+}
 static uint64_t cbuf_slot(NvShader *sh, int nvn_stage, const nvn_rbind *b, __strong id<MTLBuffer> *use) {
     int reg = b->reg; const p_bind_buf *u = reg < 16 ? &S.ubo[nvn_stage][reg] : NULL;
     void *mb; uint64_t mo, gpu;
@@ -15896,7 +15915,16 @@ static void draw_(const p_draw *dw, const p_draw_idx *di) {
       if (!(g_ed.ok & ED_VP) || memcmp(&g_ed.vp, &v, sizeof v)) { enc_r_viewport(en, v); g_ed.vp = v; g_ed.ok |= ED_VP; } }
     MTLScissorRect sc = {0, 0, tw, th};
     if (R.has_sc && !S.rast_discard) {   // raster state cannot suppress vertex storage writes
-        long x0 = R.sc.x < 0 ? 0 : R.sc.x, y0 = R.sc.y <= 0 ? 0 : R.sc.y, x1 = (long)R.sc.x + R.sc.w, y1 = (long)R.sc.y + R.sc.h;
+        long scx = R.sc.x, scw = R.sc.w, scy = R.sc.y, sch = R.sc.h;
+        if (wide2d_on() && !(R.sc.y <= 0 && (long)R.sc.y + R.sc.h >= (long)th && R.sc.x <= 0 && (long)R.sc.x + R.sc.w >= (long)tw)) { double hf = wide2d_draw_f(pr ? pr->sh[0] : NULL);   // a taller screen's HUD scissors
+            if (hf > 1) { double cy = S.vp[0][1] + S.vp[0][3] * 0.5, a = cy + (R.sc.y - cy) / hf, b = cy + ((double)R.sc.y + R.sc.h - cy) / hf;
+                scy = (long)floor(a); sch = (long)ceil(b) - scy;
+                static int nlog; if (!nlog++) MLOG("wide view: a 2D layout scissor at y %d height %d moved to y %ld height %ld (taller screen, %.3f)", R.sc.y, R.sc.h, scy, sch, 1 / hf); } }
+        if (wide2d_on() && !(R.sc.x <= 0 && (long)R.sc.x + R.sc.w >= (long)tw)) { double wf = wide2d_draw_f(pr ? pr->sh[0] : NULL);   // Wide view's HUD scissors (wide2d_draw_f)
+            if (wf > 0 && wf < 1) { double cx = S.vp[0][0] + S.vp[0][2] * 0.5, a = cx + (R.sc.x - cx) * wf, b = cx + ((double)R.sc.x + R.sc.w - cx) * wf;
+                scx = (long)floor(a); scw = (long)ceil(b) - scx;
+                static int nlog; if (!nlog++) MLOG("wide view: a 2D layout scissor at x %d width %d moved to x %ld width %ld (%.3f)", R.sc.x, R.sc.w, scx, scw, wf); } }
+        long x0 = scx < 0 ? 0 : scx, y0 = scy <= 0 ? 0 : scy, x1 = scx + scw, y1 = scy + sch;
         if (x1 > (long)tw) x1 = tw; if (y1 > (long)th) y1 = th;
         if (x1 <= x0 || y1 <= y0) { PD("Z %llu draw skipped: empty scissor (%d,%d %dx%d, target %lux%lu)", g_stat_pass, R.sc.x, R.sc.y, R.sc.w, R.sc.h, (unsigned long)tw, (unsigned long)th); return; }
         sc = (MTLScissorRect){(NSUInteger)x0, (NSUInteger)y0, (NSUInteger)(x1 - x0), (NSUInteger)(y1 - y0)};
