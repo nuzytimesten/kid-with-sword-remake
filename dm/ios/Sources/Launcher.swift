@@ -109,7 +109,7 @@ private struct LauncherView: View {
     // Cool mode's tile went in L3 (the owner: partly useless; the render scale slider does what it did for the 3D)
     // No Dynamic Resolution tile (L5): on this game a lower size costs more than it saves (the game rebuilds its textures at each size: its main thread 115 → 330-380 ms a second on an M5)
     private static let limitTile = ("DM_FPS_TARGET", "Frame Limit", "speedometer")
-    private static let tiles = [("DM_FRAMEGEN", "Frame Generation", "waveform.path"), ("DM_WIDE_VIEW", "Wide View", "arrow.left.and.right"), ("DM_MIC", "Ocarina Mic", "mic"), ("DM_METAL_HUD", "Performance HUD", "gauge.with.dots.needle.33percent")]
+    private static let tiles = [("DM_FRAMEGEN", "Frame Generation", "waveform.path"), ("DM_WIDE_VIEW", "Fill Screen", "arrow.up.left.and.arrow.down.right"), ("DM_MIC", "Ocarina Mic", "mic"), ("DM_METAL_HUD", "Performance HUD", "gauge.with.dots.needle.33percent")]
 
     var body: some View {
         ZStack {
