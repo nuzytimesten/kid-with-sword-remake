@@ -185,8 +185,9 @@ static void launcher_done(void) { [g_root startGame]; }
         const char *wv = getenv("DM_WIDE_VIEW");
         if (wv && !strcmp(wv, "1")) {
             CGSize sz = self.view.window ? self.view.window.bounds.size : UIScreen.mainScreen.bounds.size; double r = MAX(sz.width, sz.height) / MAX(MIN(sz.width, sz.height), 1);
-            if (r >= 1.8 && r <= 2.6) { char v[16]; snprintf(v, sizeof v, "%.3f", r); setenv("DM_WIDE_ASPECT", v, 1); LOG("front end: wide view: window %.0fx%.0f points (%.3f:1)", sz.width, sz.height, r); }
-            else LOG("front end: wide view: window %.0fx%.0f points (%.3f:1) is not wider than 16:9, kept 16:9", sz.width, sz.height, r);
+            // kid-with-sword-remake: a window taller than 16:9 too (1.3 to 1.75: an unfolded iPhone Duo's 1.43:1, an iPad's), drawn at its own shape with more above and below (loader.c)
+            if ((r >= 1.8 && r <= 2.6) || (r >= 1.3 && r < 1.75)) { char v[16]; snprintf(v, sizeof v, "%.3f", r); setenv("DM_WIDE_ASPECT", v, 1); LOG("front end: wide view: window %.0fx%.0f points (%.3f:1)", sz.width, sz.height, r); }
+            else LOG("front end: wide view: window %.0fx%.0f points (%.3f:1) is about 16:9, kept 16:9", sz.width, sz.height, r);
         }
     }
     {   // Picture shape "auto" (the launcher's Match screen): the app window's own shape when it is taller than 16:9 (an iPad's 4:3, an unfolded iPhone Duo's 1.43:1; loader.c

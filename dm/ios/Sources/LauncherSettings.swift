@@ -151,7 +151,7 @@ final class LauncherModel: ObservableObject {
         var w = Int((Double(size[0]) * v).rounded()); let h = Int((Double(size[1]) * v).rounded())
         // Wide view (Ocarina of Time): the output's width follows the screen at 1080 or 1440 tall, a multiple of 16 (loader.c dm_fps_state_apply), and the game takes the 3D
         // width from the 3D height and the output's shape, rounded down (logs at 0.6: 1432 x 658 for 2352 x 1080, 1909 x 877 for 3136 x 1440)
-        if values["DM_WIDE_VIEW"] == "1", let r = LauncherModel.screenAspect, r >= 1.8, r <= 2.6 {
+        if values["DM_WIDE_VIEW"] == "1", let r = LauncherModel.screenAspect, (r >= 1.8 && r <= 2.6) || (r >= 1.3 && r < 1.75) {
             let oh = handheld ? 1080.0 : 1440.0, ow = (oh * r / 16).rounded() * 16
             w = Int((Double(h) * ow / oh).rounded(.down))
         }
