@@ -24514,6 +24514,26 @@ static void ua_prepare_shader(NvShader *sh, int st) {
     for (int i = 0; i < nh; i++) ua_before_read(&hits[i], nil);
     if (bindless && g_nua_bdirty) ua_prepare_bindless(bindless, 0);
 }
+// Wide view's screen copies (kid-with-sword-remake): a 2D layout element that shows the scene behind it copies that part of the screen first, at the place the game computed in the
+// stretched layout. The dungeon map's top and bottom fades copy 604x81 strips at x 1972 of a 2576x1080 screen, but the host draws the layout narrowed toward the centre (wide2d_fix),
+// so the strips showed another part of the scene: a hard-edged box around the map on a 21:9 Mac. A copy of part of a screen-shaped source is moved the same way, so it takes what lies
+// under the element as drawn: x toward the centre by (16:9) / the screen's aspect on a wider screen, y by its inverse on a taller one. A full-width and full-height copy stays
+static int wide2d_copy_fix(const p_copy_t2t *c, id<MTLTexture> s, unsigned sl, p_copy_t2t *out) {
+    if (!wide2d_on() || sl || !s || c->src->d.target == 2 || (c->sr.depth > 1) || c->sr.width <= 0 || c->sr.height <= 0) return 0;
+    static double want = -1; if (want < 0) { const char *wa = getenv("DM_WIDE_ASPECT"); want = wa ? atof(wa) : 0; }
+    double W = (double)s.width, H = (double)s.height, a = H > 0 ? W / H : 0;
+    if (!(want > 0) || fabs(a / want - 1) > 0.02) return 0;   // not the screen's shape: an offscreen target as the game made it
+    if (c->sr.xoffset <= 0 && c->sr.xoffset + c->sr.width >= (int)W && c->sr.yoffset <= 0 && c->sr.yoffset + c->sr.height >= (int)H) return 0;
+    double f = (16.0 / 9.0) / a; *out = *c;
+    if (f < 0.99) { double cx = W * 0.5, x0 = cx + (c->sr.xoffset - cx) * f, x1 = cx + (c->sr.xoffset + c->sr.width - cx) * f;
+        out->sr.xoffset = (int)floor(x0); out->sr.width = (int)ceil(x1) - out->sr.xoffset; }
+    else if (f > 1.01) { double cy = H * 0.5, y0 = cy + (c->sr.yoffset - cy) / f, y1 = cy + (c->sr.yoffset + c->sr.height - cy) / f;
+        out->sr.yoffset = (int)floor(y0); out->sr.height = (int)ceil(y1) - out->sr.yoffset; }
+    else return 0;
+    static int nlog; if (nlog++ < 4) MLOG("wide view: a copy of the screen at %d,%d %dx%d taken from %d,%d %dx%d, where the layout draws it", c->sr.xoffset, c->sr.yoffset, c->sr.width, c->sr.height,
+                                          out->sr.xoffset, out->sr.yoffset, out->sr.width, out->sr.height);
+    return 1;
+}
 // GPU: texture -> texture (previously mislisted as a no-op, 3 times per frame on the character select page). Same size, not mirrored, same format -> blit layer by layer; the other semantics (scaling with filtering, mirroring, format change) cannot be expressed by blit: report a failure, to be implemented
 static id<MTLTexture> copy_t2t_enc(const p_copy_t2t *c) {
     if (!c->src || !c->dst) return nil;
@@ -24525,6 +24545,7 @@ static id<MTLTexture> copy_t2t_enc(const p_copy_t2t *c) {
     unsigned sz0 = c->has_sv && c->sv.set_layers ? c->sv.min_layer : 0, dz0 = c->has_dv && c->dv.set_layers ? c->dv.min_layer : 0;
     if (sl == 0) ua_before_read(c->src, s);
     if (!lv_host(c->src, s, &sl) || !tex_level_ok(s, sl, "texture copy source")) return nil;   // the host texture's level (DM_NVN_TEX_MIP_SKIP)
+    p_copy_t2t wc; if (wide2d_copy_fix(c, s, sl, &wc)) c = &wc;   // Wide view: a part of the screen where the narrowed layout draws it
     if (bc_alias_copy(c, s, sl, sz0, dl, dz0)) return nil;   // the destination aliases a compressed texture: the bytes go there, and the alias's own texture is not made (see bc_alias_copy)
     id<MTLTexture> d = tex_mtl_all(c->dst); sparse_gpu_wrote(c->dst); tu_wrote(d);
     if (!d || !lv_host(c->dst, d, &dl) || !tex_level_ok(d, dl, "texture copy destination")) return nil;
