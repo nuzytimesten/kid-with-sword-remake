@@ -18484,6 +18484,11 @@ static uint64_t cbuf_slot(__unsafe_unretained NvShader *sh, int nvn_stage, const
     if (nvn_stage == 0 && u->size >= 144 && wide2d_on() && !(g_nubd && ubd_hits(u->addr, u->addr + ul))) {   // Wide view's HUD (wide2d_fix)
         uint64_t w = wide2d_fix((const uint8_t *)[(__bridge id<MTLBuffer>)mb contents] + mo, ul > u->size ? u->size : ul, use);
         if (w) { if (sh->w2d != 1) { sh->w2d = 1; static int nl; if (nl++ < 8) MLOG("wide view: shader %s binds the 2D layout's projection: its uniform blocks take the HUD correction every draw", sh->key); } return w; }
+        // kid-with-sword-remake: a 2D layout shader that also draws into the layout's own offscreen targets (the block's last words 3840 2160, its first a smaller target's
+        // scale) is one too: the pause menu's item cursor is drawn by such a shader, many times offscreen before its first draw on the screen, and after W2D_CHECKS of those
+        // it took nxnative's fast path and was drawn stretched (a 21:9 Mac, L10.5). It keeps the checked path
+        if (sh->w2d != 1) { uint32_t t[2]; memcpy(t, (const uint8_t *)[(__bridge id<MTLBuffer>)mb contents] + mo + 136, sizeof t);
+            if (t[0] == 0x45700000u && t[1] == 0x45070000u) sh->w2d = 1; }
         }
     if (g_nubd && ubd_hits(u->addr, u->addr + ul)) {   // inline updates deferred in this pass (see mtl_sub_update); ubd_conflict made sure they cover the binding or the rest can be read from memory
         uint64_t g; const uint8_t *c; if (ubd_covers(u->addr, u->addr + ul)) gpu = ubd_shadow(u->addr, u->addr + ul);
